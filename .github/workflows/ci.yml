@@ -21,3 +21,4 @@ jobs:
         with:
           name: storyboards
           path: examples/*/.everyscene/*.html
+          include-hidden-files: true
