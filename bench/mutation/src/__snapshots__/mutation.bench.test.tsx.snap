@@ -1,0 +1,48 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`measures which detectors catch which injected bugs 1`] = `
+{
+  "guard-reverted": [
+    false,
+    false,
+    true,
+    true,
+  ],
+  "memo-missing-dependency": [
+    false,
+    true,
+    false,
+    true,
+  ],
+  "newest-reply-only": [
+    false,
+    false,
+    false,
+    true,
+  ],
+  "owner-set-late": [
+    false,
+    false,
+    true,
+    true,
+  ],
+  "reply-text-truncated": [
+    false,
+    true,
+    false,
+    false,
+  ],
+  "stale-drop-keeps-pending": [
+    false,
+    false,
+    true,
+    true,
+  ],
+  "switch-clears-pending": [
+    false,
+    false,
+    true,
+    true,
+  ],
+}
+`;

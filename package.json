@@ -8,8 +8,9 @@
   },
   "scripts": {
     "build": "pnpm --filter everyscene build",
-    "test": "pnpm build && pnpm -r --workspace-concurrency=1 test",
-    "typecheck": "pnpm -r typecheck"
+    "test": "pnpm build && pnpm -r --workspace-concurrency=1 --filter \"./packages/**\" --filter \"./examples/**\" test",
+    "typecheck": "pnpm -r typecheck",
+    "bench": "pnpm build && pnpm --filter @everyscene-bench/mutation bench"
   },
   "devDependencies": {
     "typescript": "^5.9.3",

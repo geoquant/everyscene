@@ -1,0 +1,81 @@
+[
+  {
+    "id": "unmutated",
+    "summary": "The fixed app, no mutation. Every detector should stay quiet.",
+    "everystate": false,
+    "baseline": [],
+    "counterexample": false,
+    "explore": false,
+    "exploreDetail": "AGREES  React · unmutated: 171 behaviours, 401 transitions, 1268 steps"
+  },
+  {
+    "id": "guard-reverted",
+    "summary": "The original bug comes back: a reply is stale only if a newer request is active.",
+    "everystate": false,
+    "baseline": [],
+    "counterexample": true,
+    "explore": true,
+    "exploreDetail": "DISAGREES  React · guard-reverted: 171 behaviours, 401 transitions, 1068 steps\n  shortest disagreement: Init → Submit(2) → Submit(1) → Deliver(2)\n    replies: spec [2], app []"
+  },
+  {
+    "id": "newest-reply-only",
+    "summary": "An over-correction: also drop any reply that isn't for the newest request.",
+    "everystate": false,
+    "baseline": [],
+    "counterexample": false,
+    "explore": true,
+    "exploreDetail": "DISAGREES  React · newest-reply-only: 171 behaviours, 401 transitions, 1234 steps\n  shortest disagreement: Init → Submit(2) → Submit(1) → Deliver(2)\n    replies: spec [2], app []"
+  },
+  {
+    "id": "owner-set-late",
+    "summary": "Ownership is recorded when the reply is fetched, not when the prompt is sent.",
+    "everystate": false,
+    "baseline": [],
+    "counterexample": true,
+    "explore": true,
+    "exploreDetail": "DISAGREES  React · owner-set-late: 171 behaviours, 401 transitions, 1062 steps\n  shortest disagreement: Init → Submit(2) → Select(\"b\") → Deliver(2)\n    replies: spec [], app [2]"
+  },
+  {
+    "id": "stale-drop-keeps-pending",
+    "summary": "Dropping a stale reply forgets to clear it from pending, so Thinking… never ends.",
+    "everystate": false,
+    "baseline": [],
+    "counterexample": true,
+    "explore": true,
+    "exploreDetail": "DISAGREES  React · stale-drop-keeps-pending: 171 behaviours, 401 transitions, 1135 steps\n  shortest disagreement: Init → Submit(2) → Select(\"b\") → Deliver(2)\n    thinking: spec false, app true"
+  },
+  {
+    "id": "switch-clears-pending",
+    "summary": "Switching conversations resets the loading state while replies are still on the way.",
+    "everystate": false,
+    "baseline": [],
+    "counterexample": true,
+    "explore": true,
+    "exploreDetail": "DISAGREES  React · switch-clears-pending: 171 behaviours, 401 transitions, 760 steps\n  shortest disagreement: Init → Submit(2) → Select(\"b\")\n    thinking: spec true, app false"
+  },
+  {
+    "id": "memo-missing-dependency",
+    "summary": "The transcript is memoised on transcripts only, so switching shows the old one.",
+    "everystate": false,
+    "baseline": [
+      "keeps each conversation's messages separate"
+    ],
+    "counterexample": false,
+    "explore": true,
+    "exploreDetail": "DISAGREES  React · memo-missing-dependency: 171 behaviours, 401 transitions, 1140 steps\n  shortest disagreement: Init → Submit(2) → Deliver(2) → Select(\"b\")\n    replies: spec [], app [2]"
+  },
+  {
+    "id": "reply-text-truncated",
+    "summary": "Replies render only their first 12 characters.",
+    "everystate": false,
+    "baseline": [
+      "shows the prompt and then the reply",
+      "keeps each conversation's messages separate",
+      "shows Thinking… until the reply arrives",
+      "chats in both conversations"
+    ],
+    "counterexample": false,
+    "explore": false,
+    "exploreDetail": "AGREES  React · reply-text-truncated: 171 behaviours, 401 transitions, 1268 steps"
+  }
+]

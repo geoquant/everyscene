@@ -87,7 +87,21 @@ expect(report.status, formatReport(report)).toBe("reproduced")
 After fixing the code, keep both tests: the bug's counterexample should now diverge at the
 completion step, and the fixed config should pass the model check.
 
-## 6. Keep the spec honest
+## 6. Check the fix against the whole spec
+
+A diverged counterexample shows the fixed code no longer takes one bad path. To check that it
+follows the fixed spec everywhere the spec reaches, explore every transition:
+
+```ts
+const report = await explore(await stateGraph({ spec, config: "SpecFixed.cfg" }), adapter)
+expect(report.failures, formatExplore(report)).toEqual([])
+```
+
+Each failure is a behaviour the spec allows where the app shows something else. Treat the shortest
+one like a counterexample: it's either a code bug (often one no invariant mentions, such as a lost
+reply) or a place where the spec doesn't describe the code.
+
+## 7. Keep the spec honest
 
 Record a real run with `createRecorder()` at the places where each action takes effect, and check
 it with `conform({ spec, config, trace })`. A run that doesn't conform means the spec has drifted

@@ -3,3 +3,4 @@ dist
 .everyscene
 *.log
 .DS_Store
+src/.mutants

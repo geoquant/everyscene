@@ -87,6 +87,26 @@ gates.hold(`reply:${requestId}`, () => fetchReply(prompt)).then((text) => delive
 
 In production, use `createGates({ mode: "passthrough" })` and `hold` runs the work straight away.
 
+## Does it add anything?
+
+A model check reads the spec, never the code, so everystate can't tell you whether your app follows a design it has proved. everyscene has two ways to check that:
+
+- **Counterexample replay**: does the bug the checker found actually happen in this code?
+- **`explore`**: take the spec that *passes*, walk a tour of every transition it allows (171 behaviours covering all 401 transitions of `Chat.tla`), replay each against the real app, and report the shortest place where the app disagrees.
+
+[`bench/mutation`](bench/mutation/RESULTS.md) measures this. It injects 7 plausible bugs into the fixed React chat and runs four detectors on each:
+
+| | everystate | Conventional tests | Counterexample replay | everyscene explore |
+| --- | --- | --- | --- | --- |
+| Bugs caught | 0/7 | 2/7 | 4/7 | **6/7** |
+| False alarms on the unmutated app | 0 | 0 | 0 | 0 |
+
+`explore` also found a second bug in the shipped code that no invariant asked about. When two messages are in flight in one conversation, the reply to the first is dropped as stale (`Submit(2) → Submit(1) → Deliver(2)`: the spec shows reply 2, the app shows nothing). `NoCrossTalk` can't see a lost reply, so the model check of the buggy spec never reported it. Against the fixed spec as oracle, the disagreement shows up anyway.
+
+What it missed: a view that truncates reply text. The scene compares which replies are shown, not their text, and the conventional tests did catch it. explore checks only what the scene compares and only within the spec's bounds. It complements example tests rather than replacing them.
+
+Caveats: one app, seven mutants written by the same people who wrote the detectors and the baseline suite. An independent set of mutants and tests would be stronger evidence. `pnpm bench` regenerates the table, and CI fails if it changes.
+
 ## The same bug in three frameworks
 
 Each example in [`examples/`](examples) has the same bug, the same spec, and a fix (guard replies by the conversation that owns them). Each test checks both that the bug reproduces and that the fixed code diverges at `Deliver(1)`.
@@ -105,12 +125,14 @@ pnpm --filter @everyscene-examples/react dev  # try the bug by hand: ask, then s
 
 ## API
 
-`everyscene` runs anywhere, including in your app bundle. `everyscene/node` adds the parts that need Node (`check`, `conform`, `writeStoryboard`) and re-exports the rest. Import it in tests.
+`everyscene` runs anywhere, including in your app bundle. `everyscene/node` adds the parts that need Node (`check`, `conform`, `stateGraph`, `writeStoryboard`) and re-exports the rest. Import it in tests.
 
 | Export | What it does |
 | --- | --- |
 | `check({ spec, config? })` | Model-checks with everystate. Resolves with `{ status, name, steps }`, each step `{ action, params, state }`. |
 | `replay(result, adapter)` | Runs the counterexample against the app. Resolves with `{ status: "reproduced" \| "diverged", divergedAt?, steps }`. |
+| `stateGraph({ spec, config })` | Every reachable state and transition of a passing spec (`everystate -dump`). |
+| `explore(graph, adapter)` | Replays a tour of every transition against the app. Resolves with the disagreements, shortest first. `formatExplore` summarises it. |
 | `createGates({ mode? })` | `hold(key, work)`, `release(key)`, `fail(key, error)`, `pending()`. Puts async ordering in the test's hands. |
 | `writeStoryboard(path, report, { css? })` | Writes the HTML storyboard. `renderStoryboard` returns it as a string. |
 | `createRecorder()` | `observe(action, state, params)` in the code; `lines()` or `toJsonl()` for conform. |

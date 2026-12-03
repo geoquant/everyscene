@@ -19,7 +19,7 @@ describe("Chat.tla against the React app", () => {
 
     // Assert
     expect(report.status, formatReport(report)).toBe("reproduced")
-    expect(report.steps.at(-1)?.observed).toEqual({ active: "b", replies: [1] })
+    expect(report.steps.at(-1)?.observed).toEqual({ active: "b", replies: [1], thinking: false })
   })
 
   it("does not follow the counterexample once replies are guarded by owner", async () => {
@@ -33,6 +33,6 @@ describe("Chat.tla against the React app", () => {
     // Assert
     expect(report.status, formatReport(report)).toBe("diverged")
     expect(report.divergedAt).toBe(3)
-    expect(report.steps.at(-1)?.observed).toEqual({ active: "b", replies: [] })
+    expect(report.steps.at(-1)?.observed).toEqual({ active: "b", replies: [], thinking: false })
   })
 })

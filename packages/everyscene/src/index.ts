@@ -23,3 +23,4 @@ export {
 } from "./replay.ts"
 export { createRecorder, noopRecorder, type Recorder, type TraceLine } from "./recorder.ts"
 export { renderStoryboard, type StoryboardOptions } from "./storyboard.ts"
+export { explore, formatExplore, parseDot, transitionTour, type ExploreReport, type StateGraph } from "./graph.ts"

@@ -1,0 +1,128 @@
+import { mkdir, readFile, writeFile } from "node:fs/promises"
+import { resolve } from "node:path"
+import type { ChatStore, ChatStoreOptions } from "@everyscene-examples/chat-core"
+import { reactAdapter } from "@everyscene-examples/react/adapter"
+import { check, explore, formatExplore, replay, stateGraph, type ReplayReport } from "everyscene/node"
+import type { ComponentType } from "react"
+import { expect, it } from "vitest"
+import { runBaseline } from "./baseline.tsx"
+import { applyEdit, extraEdits, mutants } from "./mutants.ts"
+
+const root = resolve(import.meta.dirname, "../../..")
+const spec = resolve(root, "examples/spec/Chat.tla")
+const fixedConfig = resolve(root, "examples/spec/ChatFixed.cfg")
+const storeSource = resolve(root, "examples/chat-core/src/index.ts")
+const viewSource = resolve(root, "examples/react/src/App.tsx")
+
+interface Row {
+  readonly id: string
+  readonly summary: string
+  readonly everystate: boolean
+  readonly baseline: ReadonlyArray<string>
+  readonly counterexample: boolean
+  readonly explore: boolean
+  readonly exploreDetail: string
+}
+
+async function materialise(id: string, edits: { store: Array<[string, string]>; view: Array<[string, string]> }) {
+  const dir = resolve(import.meta.dirname, ".mutants", id)
+  await mkdir(dir, { recursive: true })
+  let store = await readFile(storeSource, "utf8")
+  for (const [find, replace] of edits.store) store = applyEdit(store, find, replace, id)
+  let view = (await readFile(viewSource, "utf8")).replace('from "@everyscene-examples/chat-core"', 'from "./chat-core.ts"')
+  for (const [find, replace] of edits.view) view = applyEdit(view, find, replace, id)
+  await writeFile(resolve(dir, "chat-core.ts"), store)
+  await writeFile(resolve(dir, "App.tsx"), view)
+  const storeModule = (await import(/* @vite-ignore */ resolve(dir, "chat-core.ts"))) as {
+    createChatStore: (options: ChatStoreOptions) => ChatStore
+  }
+  const viewModule = (await import(/* @vite-ignore */ resolve(dir, "App.tsx"))) as { App: ComponentType<{ store: ChatStore }> }
+  return { createStore: storeModule.createChatStore, App: viewModule.App }
+}
+
+const signature = (report: ReplayReport) =>
+  JSON.stringify({ status: report.status, at: report.divergedAt, steps: report.steps.map((s) => s.observed) })
+
+it("measures which detectors catch which injected bugs", async () => {
+  // Arrange
+  const fixedCheck = await check({ spec, config: fixedConfig })
+  const counterexample = await check({ spec })
+  const graph = await stateGraph({ spec, config: fixedConfig })
+  const variants: Array<{ id: string; summary: string; store: Array<[string, string]>; view: Array<[string, string]> }> = [
+    { id: "unmutated", summary: "The fixed app, no mutation. Every detector should stay quiet.", store: [], view: [] },
+    ...mutants.map((mutant) => {
+      // Every edit of a mutant goes to the file it names.
+      const edits: Array<[string, string]> = [
+        [mutant.find, mutant.replace],
+        ...(extraEdits[mutant.id] ?? []).map((edit): [string, string] => [edit.find, edit.replace]),
+      ]
+      return {
+        id: mutant.id,
+        summary: mutant.summary,
+        store: mutant.file === "store" ? edits : [],
+        view: mutant.file === "view" ? edits : [],
+      }
+    }),
+  ]
+
+  // Act
+  const rows: Row[] = []
+  let reference: string | undefined
+  for (const variant of variants) {
+    const subject = await materialise(variant.id, variant)
+    const adapter = reactAdapter({ ...subject, staleGuard: "owner", name: `React · ${variant.id}` })
+    const baseline = await runBaseline(subject)
+    const replayed = signature(await replay(counterexample, adapter))
+    reference ??= replayed
+    const explored = await explore(graph, adapter)
+    rows.push({
+      id: variant.id,
+      summary: variant.summary,
+      // A model check reads the spec, never the code: its verdict is the same for every variant.
+      everystate: fixedCheck.status !== "ok",
+      baseline,
+      counterexample: replayed !== reference,
+      explore: explored.failures.length > 0,
+      exploreDetail: formatExplore(explored),
+    })
+  }
+  await writeResults(rows, { states: graph.states.size, transitions: graph.edges.length })
+
+  // Assert: no false alarms on the unmutated app, and the table is what RESULTS.md says.
+  const unmutated = rows[0]!
+  expect(unmutated.baseline).toEqual([])
+  expect(unmutated.counterexample).toBe(false)
+  expect(unmutated.explore, unmutated.exploreDetail).toBe(false)
+  expect(Object.fromEntries(rows.slice(1).map((r) => [r.id, [r.everystate, r.baseline.length > 0, r.counterexample, r.explore]]))).toMatchSnapshot()
+})
+
+async function writeResults(rows: ReadonlyArray<Row>, graph: { states: number; transitions: number }) {
+  const mark = (caught: boolean) => (caught ? "caught" : "—")
+  const mutated = rows.slice(1)
+  const total = (pick: (row: Row) => boolean) => `${mutated.filter(pick).length}/${mutated.length}`
+  const lines = [
+    "# Mutation benchmark",
+    "",
+    "Generated by `pnpm --filter @everyscene-bench/mutation bench`. Do not edit by hand.",
+    "",
+    `Each bug is injected into the fixed React chat. Detectors: everystate on the fixed spec; the conventional suite in \`src/baseline.tsx\`; replaying the one counterexample from the buggy spec; and \`explore\`, which replays a tour of every transition of the fixed spec (${graph.states} states, ${graph.transitions} transitions) against the real app.`,
+    "",
+    "| Bug | everystate | Conventional tests | Counterexample replay | everyscene explore |",
+    "| --- | --- | --- | --- | --- |",
+    ...rows.map(
+      (row) =>
+        `| \`${row.id}\`<br>${row.summary} | ${mark(row.everystate)} | ${row.baseline.length ? `caught (${row.baseline.length})` : "—"} | ${mark(row.counterexample)} | ${mark(row.explore)} |`,
+    ),
+    `| **Caught** | **${total((r) => r.everystate)}** | **${total((r) => r.baseline.length > 0)}** | **${total((r) => r.counterexample)}** | **${total((r) => r.explore)}** |`,
+    "",
+    "## What explore reported",
+    "",
+    ...rows.flatMap((row) => [`### \`${row.id}\``, "", "```text", row.exploreDetail, "```", ""]),
+    "## Which conventional tests failed",
+    "",
+    ...rows.slice(1).map((row) => `- \`${row.id}\`: ${row.baseline.length ? row.baseline.join("; ") : "none"}`),
+    "",
+  ]
+  await writeFile(resolve(import.meta.dirname, "../RESULTS.md"), lines.join("\n"))
+  await writeFile(resolve(import.meta.dirname, "../results.json"), JSON.stringify(rows, null, 2) + "\n")
+}

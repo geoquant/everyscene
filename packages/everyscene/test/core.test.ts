@@ -5,7 +5,10 @@ import {
   conform,
   createGates,
   createRecorder,
+  explore,
   parseTlaValue,
+  stateGraph,
+  transitionTour,
   renderStoryboard,
   replay,
   type Adapter,
@@ -13,6 +16,36 @@ import {
 
 const spec = fileURLToPath(new URL("../../../examples/spec/Chat.tla", import.meta.url))
 const fixedConfig = fileURLToPath(new URL("../../../examples/spec/ChatFixed.cfg", import.meta.url))
+
+// A tiny chat with the same bug as the spec, and no UI: enough to test replay itself.
+const buggyChat = (guard: "active-request" | "owner"): Adapter<{
+  active: string
+  activeRequest: number
+  owner: Map<number, string>
+  transcript: Record<string, number[]>
+  gates: ReturnType<typeof createGates>
+}> => ({
+  name: `memory (${guard})`,
+  setup: () => ({ active: "a", activeRequest: 0, owner: new Map(), transcript: { a: [], b: [] }, gates: createGates() }),
+  actions: {
+    Submit(app, request: number) {
+      app.owner.set(request, app.active)
+      app.activeRequest = request
+      void app.gates.hold(`reply:${request}`, () => {
+        const stale = guard === "owner" ? app.owner.get(request) !== app.active : app.activeRequest !== 0 && request !== app.activeRequest
+        if (!stale) app.transcript[app.active]!.push(request)
+      })
+    },
+    Select(app, conversation: string) {
+      app.active = conversation
+      app.activeRequest = 0
+    },
+    Deliver: (app, request: number) => app.gates.release(`reply:${request}`),
+  },
+  scene: (state) => ({ active: state.active, transcript: state.transcript }),
+  observe: (app) => ({ active: app.active, transcript: app.transcript }),
+})
+
 
 describe("parseTlaValue", () => {
   it("parses the values TLC prints", () => {
@@ -92,35 +125,6 @@ describe("createGates", () => {
 })
 
 describe("replay", () => {
-  // A tiny chat with the same bug as the spec, and no UI: enough to test replay itself.
-  const buggyChat = (guard: "active-request" | "owner"): Adapter<{
-    active: string
-    activeRequest: number
-    owner: Map<number, string>
-    transcript: Record<string, number[]>
-    gates: ReturnType<typeof createGates>
-  }> => ({
-    name: `memory (${guard})`,
-    setup: () => ({ active: "a", activeRequest: 0, owner: new Map(), transcript: { a: [], b: [] }, gates: createGates() }),
-    actions: {
-      Submit(app, request: number) {
-        app.owner.set(request, app.active)
-        app.activeRequest = request
-        void app.gates.hold(`reply:${request}`, () => {
-          const stale = guard === "owner" ? app.owner.get(request) !== app.active : app.activeRequest !== 0 && request !== app.activeRequest
-          if (!stale) app.transcript[app.active]!.push(request)
-        })
-      },
-      Select(app, conversation: string) {
-        app.active = conversation
-        app.activeRequest = 0
-      },
-      Deliver: (app, request: number) => app.gates.release(`reply:${request}`),
-    },
-    scene: (state) => ({ active: state.active, transcript: state.transcript }),
-    observe: (app) => ({ active: app.active, transcript: app.transcript }),
-  })
-
   it("reproduces the bug in code that has it", async () => {
     // Arrange
     const counterexample = await check({ spec })
@@ -179,5 +183,45 @@ describe("conform", () => {
 
     // Assert
     expect(result.verdict).toBe("diverges")
+  })
+})
+
+describe("explore", () => {
+  it("builds a tour that takes every transition of the fixed spec", async () => {
+    // Arrange
+    const graph = await stateGraph({ spec, config: fixedConfig })
+
+    // Act
+    const tour = transitionTour(graph)
+
+    // Assert
+    expect(graph.states.size).toBe(231)
+    const taken = new Set(tour.flatMap((behaviour) => behaviour.steps.slice(1).map((step, i) => `${JSON.stringify(behaviour.steps[i]!.state)}>${step.action}${JSON.stringify(step.params)}`)))
+    expect(taken.size).toBe(graph.edges.filter((edge) => edge.from !== edge.to).length)
+  })
+
+  it("agrees with code that follows the fixed spec", async () => {
+    // Arrange
+    const graph = await stateGraph({ spec, config: fixedConfig })
+
+    // Act
+    const report = await explore(graph, buggyChat("owner"))
+
+    // Assert
+    expect(report.failures).toEqual([])
+  })
+
+  it("finds both bugs in the shipped guard, including one NoCrossTalk cannot see", async () => {
+    // Arrange
+    const graph = await stateGraph({ spec, config: fixedConfig })
+
+    // Act
+    const report = await explore(graph, buggyChat("active-request"))
+    const paths = report.failures.map((failure) => failure.steps.map((step) => step.label).join(" "))
+
+    // Assert: the cross-talk the model check reports...
+    expect(paths).toContain('Init Submit(1) Select("b") Deliver(1)')
+    // ...and a lost reply it doesn't: an earlier request's reply is dropped as stale.
+    expect(paths).toContain("Init Submit(2) Submit(1) Deliver(2)")
   })
 })

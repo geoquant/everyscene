@@ -1,4 +1,5 @@
-import { createChatStore, type ChatStoreOptions, type Conversation } from "@everyscene-examples/chat-core"
+import { createChatStore, type ChatStore, type ChatStoreOptions, type Conversation } from "@everyscene-examples/chat-core"
+import type { ComponentType } from "react"
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react"
 import { createGates, type Adapter, type Gates } from "everyscene"
 import { App } from "./App.tsx"
@@ -14,13 +15,21 @@ interface Context {
  * Drives the React app the way a person does: type, click Send, click a conversation.
  * Replies wait at a gate until the counterexample delivers them.
  */
-export function reactAdapter(options: Pick<ChatStoreOptions, "staleGuard"> = {}): Adapter<Context> {
+export interface ReactAdapterOptions extends Pick<ChatStoreOptions, "staleGuard"> {
+  /** Swap in another store or view, such as a mutated copy in the mutation benchmark. */
+  readonly createStore?: (options: ChatStoreOptions) => ChatStore
+  readonly App?: ComponentType<{ store: ChatStore }>
+  readonly name?: string
+}
+
+export function reactAdapter(options: ReactAdapterOptions = {}): Adapter<Context> {
+  const { createStore = createChatStore, App: View = App, name, ...storeOptions } = options
   return {
-    name: `React (${options.staleGuard ?? "active-request"} guard)`,
+    name: name ?? `React (${options.staleGuard ?? "active-request"} guard)`,
     setup() {
       const gates = createGates()
-      const store = createChatStore({ gates, ...options })
-      const { container } = render(<App store={store} />)
+      const store = createStore({ gates, ...storeOptions })
+      const { container } = render(<View store={store} />)
       return { gates, container, requestIds: new Map() }
     },
     teardown: () => cleanup(),
@@ -44,7 +53,7 @@ export function reactAdapter(options: Pick<ChatStoreOptions, "staleGuard"> = {})
     scene: (state) => {
       const active = state.active as Conversation
       const transcript = state.transcript as Record<Conversation, number[]>
-      return { active, replies: transcript[active] }
+      return { active, replies: transcript[active], thinking: (state.pending as unknown[]).length > 0 }
     },
     observe(app) {
       const toSpec = new Map([...app.requestIds].map(([spec, code]) => [code, spec]))
@@ -52,7 +61,7 @@ export function reactAdapter(options: Pick<ChatStoreOptions, "staleGuard"> = {})
       const replies = [...app.container.querySelectorAll<HTMLElement>('li[data-role="assistant"]')].map(
         (li) => toSpec.get(Number(li.dataset.requestId)) ?? -1,
       )
-      return { active: current?.dataset.conversation, replies }
+      return { active: current?.dataset.conversation, replies, thinking: app.container.querySelector(".thinking") !== null }
     },
     capture: (app) => ({ html: app.container.innerHTML }),
   }
