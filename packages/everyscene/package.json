@@ -1,0 +1,54 @@
+{
+  "name": "everyscene",
+  "version": "0.0.1",
+  "description": "Replay model-checker counterexamples in your real UI. A frontend companion to everystate.",
+  "license": "MIT",
+  "type": "module",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/geoquant/everyscene.git",
+    "directory": "packages/everyscene"
+  },
+  "keywords": [
+    "tla+",
+    "model-checking",
+    "everystate",
+    "formal-verification",
+    "testing",
+    "frontend",
+    "race-conditions",
+    "agents"
+  ],
+  "bin": {
+    "everyscene": "./dist/cli.js"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./node": {
+      "types": "./dist/node.d.ts",
+      "default": "./dist/node.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist",
+    "src",
+    "README.md"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "test": "vitest run",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "everystate": "^0.4.6"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "typescript": "^5.9.3",
+    "vitest": "^4.0.0"
+  }
+}

@@ -1,0 +1,5 @@
+node_modules
+dist
+.everyscene
+*.log
+.DS_Store
